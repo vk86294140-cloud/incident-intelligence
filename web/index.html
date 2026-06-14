@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Incident Intelligence</title>
+<style>
+  :root{--bg:#0c1018;--panel:#141b27;--line:#243042;--txt:#e6edf6;--mut:#8aa0bb;
+        --accent:#3ad6c0;--sev1:#ff5c6c;--sev2:#ffb020;--sev3:#5b9cff;--ok:#3ad67e;}
+  *{box-sizing:border-box;margin:0}
+  body{background:var(--bg);color:var(--txt);font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;padding:28px}
+  .wrap{max-width:1100px;margin:0 auto}
+  h1{font-size:1.7rem;font-weight:800}
+  h1 span{color:var(--accent)}
+  .sub{color:var(--mut);margin:6px 0 22px}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  textarea{width:100%;height:200px;background:#0a0e15;color:#cfe;border:1px solid var(--line);
+    border-radius:10px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+  .row{display:flex;gap:10px;margin:12px 0 22px;flex-wrap:wrap}
+  button{background:var(--accent);color:#05231f;border:0;border-radius:9px;padding:11px 20px;
+    font-weight:700;cursor:pointer;font-size:.95rem}
+  button.ghost{background:transparent;color:var(--txt);border:1px solid var(--line)}
+  button:disabled{opacity:.5;cursor:wait}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+  .card h3{font-size:.78rem;letter-spacing:1.5px;text-transform:uppercase;color:var(--mut);margin-bottom:10px}
+  .badge{display:inline-block;padding:5px 14px;border-radius:100px;font-weight:800;font-size:.9rem}
+  .SEV1{background:rgba(255,92,108,.16);color:var(--sev1)}
+  .SEV2{background:rgba(255,176,32,.16);color:var(--sev2)}
+  .SEV3{background:rgba(91,156,255,.16);color:var(--sev3)}
+  .NONE{background:rgba(58,214,126,.16);color:var(--ok)}
+  ul{margin:0;padding-left:18px}li{margin:5px 0}
+  .chip{display:inline-block;background:#0a0e15;border:1px solid var(--line);border-radius:7px;
+    padding:3px 10px;margin:3px 4px 0 0;font-size:.82rem;font-family:ui-monospace,monospace;color:#bfe}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  td,th{border-bottom:1px solid var(--line);padding:7px 6px;text-align:left;vertical-align:top}
+  th{color:var(--mut);font-weight:600}
+  .sig{color:var(--sev2)}
+  .prov{float:right;font-size:.72rem;color:var(--mut)}
+  #out{display:none}
+  .muted{color:var(--mut)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Incident <span>Intelligence</span></h1>
+  <div class="sub">Paste production logs → Isolation-Forest anomaly detection → parallel LLM agents return a root cause, blast radius, and remediation plan.</div>
+
+  <textarea id="logs" placeholder="Paste logs here, or click Load sample…"></textarea>
+  <div class="row">
+    <button id="go">Analyze incident</button>
+    <button class="ghost" id="sample">Load sample outage</button>
+    <span class="prov" id="prov"></span>
+  </div>
+
+  <div id="out">
+    <div class="card">
+      <span id="sev" class="badge"></span>
+      <span id="title" style="margin-left:10px;font-weight:700"></span>
+      <p id="summary" style="margin-top:12px"></p>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Likely root cause</h3><p id="cause"></p></div>
+      <div class="card"><h3>Blast radius</h3>
+        <div id="services"></div>
+        <p id="impact" style="margin-top:10px"></p></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Remediation steps</h3><ul id="steps"></ul></div>
+      <div class="card"><h3>Timeline</h3><ul id="timeline"></ul></div>
+    </div>
+    <div class="card"><h3>Detected anomalies (<span id="acount">0</span>)</h3>
+      <table><thead><tr><th>Line</th><th>Signals</th><th>Log</th></tr></thead>
+        <tbody id="anoms"></tbody></table>
+    </div>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+async function loadSample(){const r=await fetch('/sample');$('logs').value=(await r.json()).logs;}
+$('sample').onclick=loadSample;
+
+$('go').onclick=async()=>{
+  const logs=$('logs').value.trim();
+  if(!logs){alert('Paste some logs first (or Load sample).');return;}
+  $('go').disabled=true;$('go').textContent='Analyzing…';
+  try{
+    const r=await fetch('/analyze',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({logs,window:10})});
+    const d=await r.json();
+    $('sev').textContent=d.severity;$('sev').className='badge '+d.severity;
+    $('title').textContent=d.title;
+    $('summary').textContent=d.summary;
+    $('cause').textContent=d.likely_cause;
+    $('services').innerHTML=(d.affected_services||[]).map(s=>`<span class="chip">${s}</span>`).join('');
+    $('impact').textContent=d.user_impact;
+    $('steps').innerHTML=(d.remediation_steps||[]).map(s=>`<li>${s}</li>`).join('');
+    $('timeline').innerHTML=(d.timeline||[]).map(s=>`<li class="mono">${s}</li>`).join('');
+    $('acount').textContent=(d.anomalies||[]).length;
+    $('anoms').innerHTML=(d.anomalies||[]).map(a=>
+      `<tr><td>${a.line_no}</td><td class="sig">${a.signals.join(', ')}</td>
+       <td class="mono">${a.raw.replace(/</g,'&lt;')}</td></tr>`).join('');
+    $('prov').textContent='engine: '+d.llm_provider;
+    $('out').style.display='block';
+    $('out').scrollIntoView({behavior:'smooth'});
+  }catch(e){alert('Analyze failed: '+e);}
+  finally{$('go').disabled=false;$('go').textContent='Analyze incident';}
+};
+</script>
+</body>
+</html>

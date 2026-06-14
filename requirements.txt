@@ -1,0 +1,7 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+scikit-learn>=1.4
+numpy>=1.26
+pydantic>=2.6
+python-multipart>=0.0.9
+anthropic>=0.40
