@@ -68,8 +68,14 @@ uvicorn app.main:app
 |--------|------|------|---------|
 | POST | `/analyze` | `{"logs": "...", "window": 10}` | `IncidentReport` JSON |
 | POST | `/analyze/file` | multipart file upload | `IncidentReport` JSON |
+| POST | `/stats` | `{"logs": "..."}` | triage metrics JSON (no LLM) |
 | GET | `/sample` | — | the bundled sample outage |
 | GET | `/health` | — | status + which LLM engine is active |
+
+`/stats` is the cheap first look: error rate, 5xx volume, latency p50/p95/max,
+and the noisiest services, computed straight from the parsed logs with no API
+key and no model call — for dashboards or a Slack bot that needs numbers
+instantly, before the full LLM report is ready.
 
 ```bash
 curl -s localhost:8000/analyze -H 'content-type: application/json' \
