@@ -24,9 +24,11 @@ def complete(prompt: str, max_tokens: int = 700) -> str:
         return ""
     try:
         from anthropic import Anthropic
+
         client = Anthropic()
         resp = client.messages.create(
-            model=MODEL, max_tokens=max_tokens,
+            model=MODEL,
+            max_tokens=max_tokens,
             messages=[{"role": "user", "content": prompt}],
         )
         return resp.content[0].text

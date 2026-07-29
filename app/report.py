@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Dict, List
-
 from .schema import Anomaly, IncidentReport, LogRecord
 
 
-def _timeline(records: List[LogRecord], anomalies: List[Anomaly]) -> List[str]:
+def _timeline(records: list[LogRecord], anomalies: list[Anomaly]) -> list[str]:
     by_line = {r.line_no: r for r in records}
-    events: List[str] = []
+    events: list[str] = []
     anom_lines = sorted(a.line_no for a in anomalies)
-    for ln in (anom_lines[:1] + anom_lines[len(anom_lines) // 2:len(anom_lines) // 2 + 1] + anom_lines[-1:]):
+    for ln in (
+        anom_lines[:1]
+        + anom_lines[len(anom_lines) // 2 : len(anom_lines) // 2 + 1]
+        + anom_lines[-1:]
+    ):
         r = by_line.get(ln)
         if not r:
             continue
@@ -22,14 +24,19 @@ def _timeline(records: List[LogRecord], anomalies: List[Anomaly]) -> List[str]:
     return events or ["No discrete timeline events extracted."]
 
 
-def build_report(records: List[LogRecord], anomalies: List[Anomaly], agent_out: Dict) -> IncidentReport:
+def build_report(
+    records: list[LogRecord], anomalies: list[Anomaly], agent_out: dict
+) -> IncidentReport:
     rc = agent_out["root_cause"]
     br = agent_out["blast_radius"]
     rm = agent_out["remediation"]
     severity = br.get("severity", "NONE")
     services = br.get("affected_services") or ["unknown"]
-    title = (f"{severity}: degradation in {services[0]}" if services and severity != "NONE"
-             else "No active incident detected")
+    title = (
+        f"{severity}: degradation in {services[0]}"
+        if services and severity != "NONE"
+        else "No active incident detected"
+    )
     return IncidentReport(
         severity=severity,
         title=title,

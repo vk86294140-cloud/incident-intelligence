@@ -6,15 +6,43 @@ on:
   pull_request:
 
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    needs: [lint]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
           cache: pip
-      - run: pip install -r requirements.txt pytest httpx
-      - run: python -m pytest -q
-      - name: Docker build
-        run: docker build -t incident-intelligence .
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest -q --cov=app --cov-report=term --cov-fail-under=70
+
+  docker:
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t incident-intelligence:ci .
+      - name: Smoke test the image
+        run: |
+          docker run -d --name ii -p 8000:8000 incident-intelligence:ci
+          for i in $(seq 1 30); do
+            if curl -sf localhost:8000/health; then break; fi
+            sleep 1
+          done
+          docker rm -f ii

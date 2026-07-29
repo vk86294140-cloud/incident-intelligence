@@ -20,8 +20,7 @@ def _log(level: str, latency: int, status: int, i: int) -> str:
 
 def _records(latencies: list[int]) -> list[LogRecord]:
     return [
-        LogRecord(line_no=i, raw="", level="INFO", latency_ms=v)
-        for i, v in enumerate(latencies)
+        LogRecord(line_no=i, raw="", level="INFO", latency_ms=v) for i, v in enumerate(latencies)
     ]
 
 

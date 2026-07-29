@@ -13,20 +13,18 @@ The model is unsupervised, so it works on any log stream with no training data.
 from __future__ import annotations
 
 import statistics
-from typing import List
 
 import numpy as np
 from sklearn.ensemble import IsolationForest
 
 from .schema import Anomaly, LogRecord
 
-
 # Scales the median absolute deviation so that, for normally distributed data,
 # it estimates the same quantity as the standard deviation.
 _MAD_TO_SIGMA = 1.4826
 
 
-def _latency_outlier_threshold(records: List[LogRecord]) -> float:
+def _latency_outlier_threshold(records: list[LogRecord]) -> float:
     """Robust upper bound on "normal" latency.
 
     Uses median + k*MAD rather than mean + k*sigma. Mean and standard deviation
@@ -69,7 +67,7 @@ def _latency_outlier_threshold(records: List[LogRecord]) -> float:
     return median + 3 * _MAD_TO_SIGMA * mad
 
 
-def _window_features(window: List[LogRecord]) -> List[float]:
+def _window_features(window: list[LogRecord]) -> list[float]:
     n = len(window) or 1
     errors = sum(1 for r in window if r.level in ("ERROR", "CRITICAL"))
     warns = sum(1 for r in window if r.level == "WARN")
@@ -80,7 +78,7 @@ def _window_features(window: List[LogRecord]) -> List[float]:
     return [errors / n, warns / n, server_err / n, avg_lat, max_lat]
 
 
-def detect(records: List[LogRecord], window: int = 10) -> List[Anomaly]:
+def detect(records: list[LogRecord], window: int = 10) -> list[Anomaly]:
     if not records:
         return []
 
@@ -100,7 +98,7 @@ def detect(records: List[LogRecord], window: int = 10) -> List[Anomaly]:
             flagged[r.line_no] = Anomaly(line_no=r.line_no, raw=r.raw, score=1.0, signals=signals)
 
     # 2) windowed IsolationForest (needs a few windows to be meaningful)
-    windows = [records[i:i + window] for i in range(0, len(records), window)]
+    windows = [records[i : i + window] for i in range(0, len(records), window)]
     feats = [_window_features(w) for w in windows]
     if len(feats) >= 4 and any(any(f) for f in feats):
         X = np.array(feats, dtype=float)
@@ -121,7 +119,7 @@ def detect(records: List[LogRecord], window: int = 10) -> List[Anomaly]:
         severities = [f[0] + f[2] for f in feats]  # error rate + 5xx rate
         median_severity = statistics.median(severities)
 
-        for wi, (pred, score) in enumerate(zip(preds, raw_scores)):
+        for wi, (pred, score) in enumerate(zip(preds, raw_scores, strict=True)):
             if pred != -1:
                 continue
             if severities[wi] <= median_severity:
@@ -133,7 +131,8 @@ def detect(records: List[LogRecord], window: int = 10) -> List[Anomaly]:
                         flagged[r.line_no].signals.append(sig)
                     flagged[r.line_no].score = max(flagged[r.line_no].score, float(score))
                 elif r.level in ("ERROR", "CRITICAL", "WARN") or (r.status and r.status >= 500):
-                    flagged[r.line_no] = Anomaly(line_no=r.line_no, raw=r.raw,
-                                                 score=float(score), signals=[sig])
+                    flagged[r.line_no] = Anomaly(
+                        line_no=r.line_no, raw=r.raw, score=float(score), signals=[sig]
+                    )
 
     return sorted(flagged.values(), key=lambda a: a.score, reverse=True)

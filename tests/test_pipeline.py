@@ -32,7 +32,7 @@ def test_agents_return_three_sections_offline():
     records = parser.parse_logs(SAMPLE)
     anoms = anomaly.detect(records)
     out = analyze(records, anoms)
-    assert set(["root_cause", "blast_radius", "remediation"]) <= set(out)
+    assert {"root_cause", "blast_radius", "remediation"} <= set(out)
     assert out["provider"] == "offline-stub"
     assert out["blast_radius"]["severity"] in ("SEV1", "SEV2", "SEV3")
 
@@ -58,6 +58,8 @@ def test_api_analyze_endpoint():
 
 def test_api_handles_clean_logs():
     client = TestClient(app)
-    clean = "\n".join("2026-06-13T10:00:0%dZ INFO service=api status=200 ok" % (i % 10) for i in range(20))
+    clean = "\n".join(
+        f"2026-06-13T10:00:{i % 10}Z INFO service=api status=200 ok" for i in range(20)
+    )
     r = client.post("/analyze", json={"logs": clean})
     assert r.status_code == 200

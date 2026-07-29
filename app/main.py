@@ -14,7 +14,7 @@ app = FastAPI(
     title="Incident Intelligence",
     version="1.0.0",
     description="Paste logs -> anomaly detection (Isolation Forest) -> parallel "
-                "LLM agents -> a root-cause / blast-radius / remediation report.",
+    "LLM agents -> a root-cause / blast-radius / remediation report.",
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,8 +29,11 @@ def _run(logs: str, window: int) -> IncidentReport:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "version": "1.0.0",
-            "llm": "anthropic" if llm.have_key() else "offline-stub"}
+    return {
+        "status": "ok",
+        "version": "1.0.0",
+        "llm": "anthropic" if llm.have_key() else "offline-stub",
+    }
 
 
 @app.post("/analyze", response_model=IncidentReport)
