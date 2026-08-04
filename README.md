@@ -31,8 +31,53 @@ summarize → remediate) that powers modern AIOps at Datadog / PagerDuty / Grafa
    - `root_cause` — what failed and the likely cause
    - `blast_radius` — affected services, severity (SEV1–3), user impact
    - `remediation` — concrete, ordered next steps + a runbook line
-4. **Report** — severity, timeline, anomalies, and the agent findings, in a
-   clean web UI (and as JSON from the API).
+4. **Validate** — every agent answer must hold a declared Pydantic contract,
+   and every service it names must appear in the logs. Output that fails is
+   discarded in favour of the deterministic heuristic, and the reason is
+   reported rather than swallowed. See [Trusting the report](#trusting-the-report).
+5. **Report** — severity, timeline, anomalies, agent findings, an
+   evidence-calibrated confidence level, and a per-agent trace of how each
+   section was produced — in a clean web UI (and as JSON from the API).
+
+## Trusting the report
+
+The failure mode that makes LLM incident tooling useless isn't a crash. It's a
+fluent report naming a service that never appears in the logs, handed to an
+on-call engineer at 3am with exactly the same confidence as a grounded answer.
+
+Three checks stand between the model and the report:
+
+- **Shape.** Each agent declares a Pydantic contract (`app/validation.py`).
+  Output missing `likely_cause`, or inventing a severity of `CATASTROPHE`, is
+  rejected — a correct boring answer beats a malformed interesting one.
+- **Grounding.** Claimed `affected_services` are checked against the services
+  actually observed in the logs; anything unseen is dropped and counted.
+  Matching is case-insensitive, so `Checkout` vs `checkout` isn't mistaken for
+  a hallucination.
+- **Calibration.** Self-reported confidence is capped by the evidence. A model
+  asked to rate itself will say "high" for a plausible story built on two log
+  lines; with no error/5xx signal and fewer than three anomalies, that becomes
+  `low`. The cap only ever moves downward — thin evidence cannot make an
+  answer more trustworthy.
+
+Every intervention is visible in the response:
+
+```json
+{
+  "severity": "SEV1",
+  "confidence": "high",
+  "agent_traces": [
+    {"agent": "root_cause", "source": "model", "notes": []},
+    {"agent": "blast_radius", "source": "model",
+     "notes": ["dropped 1 service(s) absent from the logs: billing-v9"]},
+    {"agent": "remediation", "source": "fallback",
+     "notes": ["model output failed the remediation contract (steps)"]}
+  ]
+}
+```
+
+An operator who can see that remediation came from the heuristic, and that a
+hallucinated service was removed, can calibrate how much of the rest to trust.
 
 ## Runs with zero API keys
 
@@ -89,11 +134,12 @@ app/
   parser.py    tolerant log → structured records
   anomaly.py   per-line rules + windowed Isolation Forest
   agents.py    3 parallel LLM agents (+ offline fallbacks)
+  validation.py agent contracts, service grounding, confidence calibration
   llm.py       Claude client with zero-key fallback
   report.py    assembles the IncidentReport
   main.py      FastAPI app + UI
 web/index.html single-file dashboard
-tests/         offline test suite (6 tests, no key needed)
+tests/         offline test suite (29 tests, no key needed)
 ```
 
 ## Tests

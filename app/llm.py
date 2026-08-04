@@ -11,7 +11,7 @@ import json
 import os
 import re
 
-MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5-20251001")
+MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5")
 
 
 def have_key() -> bool:

@@ -17,6 +17,15 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import llm
 from .schema import Anomaly, LogRecord
+from .validation import (
+    AgentTrace,
+    BlastRadiusOut,
+    RemediationOut,
+    RootCauseOut,
+    calibrate_confidence,
+    ground_services,
+    validate_agent_output,
+)
 
 
 def build_evidence(records: list[LogRecord], anomalies: list[Anomaly]) -> dict:
@@ -59,18 +68,31 @@ def _severity(ev: dict) -> str:
 # ── individual agents ────────────────────────────────────────────────────────
 
 
-def _agent(prompt: str, fallback: dict) -> dict:
+def _agent(
+    name: str,
+    contract: type,
+    prompt: str,
+    fallback: dict,
+) -> tuple[dict, AgentTrace]:
+    """Run one agent, then insist its answer holds the agreed shape.
+
+    Anything that parses as JSON used to be accepted here. It isn't any more:
+    output that fails the contract is discarded in favour of the deterministic
+    heuristic, and the reason is recorded rather than swallowed.
+    """
     text = llm.complete(prompt)
     if not text:
-        return fallback
+        return fallback, AgentTrace(agent=name, source="fallback", notes=["no model output"])
     try:
         data = llm.extract_json(text)
-        return data if isinstance(data, dict) else fallback
-    except Exception:
-        return fallback
+    except Exception as exc:  # noqa: BLE001 - any parse failure means fall back
+        return fallback, AgentTrace(
+            agent=name, source="fallback", notes=[f"model output was not JSON ({exc})"]
+        )
+    return validate_agent_output(name, contract, data, fallback)
 
 
-def root_cause(ev: dict) -> dict:
+def root_cause(ev: dict) -> tuple[dict, AgentTrace]:
     prompt = (
         "You are an SRE doing incident root-cause analysis. From the evidence, "
         'respond with ONLY JSON: {"summary": str, "likely_cause": str, '
@@ -94,10 +116,15 @@ def root_cause(ev: dict) -> dict:
         "likely_cause": cause,
         "confidence": "high" if ev["server_error_count"] or ev["max_latency"] > 1000 else "medium",
     }
-    return _agent(prompt, fallback)
+    out, trace = _agent("root_cause", RootCauseOut, prompt, fallback)
+    # Confidence is a property of the evidence, not of the model's mood.
+    level, notes = calibrate_confidence(str(out.get("confidence", "medium")), ev)
+    out["confidence"] = level
+    trace.notes.extend(notes)
+    return out, trace
 
 
-def blast_radius(ev: dict) -> dict:
+def blast_radius(ev: dict) -> tuple[dict, AgentTrace]:
     prompt = (
         "You are an SRE assessing incident blast radius. Respond with ONLY JSON: "
         '{"affected_services": [str], "severity": "SEV1|SEV2|SEV3", '
@@ -112,10 +139,18 @@ def blast_radius(ev: dict) -> dict:
             else "Minimal user-facing impact detected."
         ),
     }
-    return _agent(prompt, fallback)
+    out, trace = _agent("blast_radius", BlastRadiusOut, prompt, fallback)
+    # A service the logs never mention cannot be affected by this incident.
+    kept, dropped = ground_services(out.get("affected_services", []), ev["services"])
+    if dropped:
+        trace.notes.append(
+            f"dropped {len(dropped)} service(s) absent from the logs: {', '.join(dropped)}"
+        )
+    out["affected_services"] = kept or ev["services"] or ["unknown"]
+    return out, trace
 
 
-def remediation(ev: dict) -> dict:
+def remediation(ev: dict) -> tuple[dict, AgentTrace]:
     prompt = (
         "You are an SRE writing remediation steps. Respond with ONLY JSON: "
         '{"steps": [str], "runbook": str}.\n\n' + _evidence_text(ev)
@@ -142,7 +177,7 @@ def remediation(ev: dict) -> dict:
             "-> verify -> post-mortem."
         ),
     }
-    return _agent(prompt, fallback)
+    return _agent("remediation", RemediationOut, prompt, fallback)
 
 
 def analyze(records: list[LogRecord], anomalies: list[Anomaly]) -> dict:
@@ -151,11 +186,16 @@ def analyze(records: list[LogRecord], anomalies: list[Anomaly]) -> dict:
         f_rc = pool.submit(root_cause, ev)
         f_br = pool.submit(blast_radius, ev)
         f_rm = pool.submit(remediation, ev)
-        rc, br, rm = f_rc.result(), f_br.result(), f_rm.result()
+        (rc, rc_trace), (br, br_trace), (rm, rm_trace) = (
+            f_rc.result(),
+            f_br.result(),
+            f_rm.result(),
+        )
     return {
         "root_cause": rc,
         "blast_radius": br,
         "remediation": rm,
         "evidence": ev,
+        "traces": [rc_trace, br_trace, rm_trace],
         "provider": "anthropic" if llm.have_key() else "offline-stub",
     }

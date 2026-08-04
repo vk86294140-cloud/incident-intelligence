@@ -23,6 +23,14 @@ class Anomaly(BaseModel):
     signals: list[str]  # why it was flagged
 
 
+class AgentTraceModel(BaseModel):
+    """How each agent's section of the report was produced."""
+
+    agent: str
+    source: str  # "model" (validated LLM output) | "fallback" (deterministic)
+    notes: list[str] = []
+
+
 class IncidentReport(BaseModel):
     severity: str  # SEV1 | SEV2 | SEV3 | NONE
     title: str
@@ -34,6 +42,8 @@ class IncidentReport(BaseModel):
     timeline: list[str]
     anomalies: list[Anomaly]
     llm_provider: str  # "anthropic" or "offline-stub"
+    confidence: str = "medium"  # evidence-calibrated, not self-reported
+    agent_traces: list[AgentTraceModel] = []
 
 
 class AnalyzeRequest(BaseModel):

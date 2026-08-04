@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .schema import Anomaly, IncidentReport, LogRecord
+from .schema import AgentTraceModel, Anomaly, IncidentReport, LogRecord
 
 
 def _timeline(records: list[LogRecord], anomalies: list[Anomaly]) -> list[str]:
@@ -48,4 +48,12 @@ def build_report(
         timeline=_timeline(records, anomalies),
         anomalies=anomalies[:25],
         llm_provider=agent_out.get("provider", "offline-stub"),
+        confidence=rc.get("confidence", "medium"),
+        # Carried into the response on purpose: an operator who can see which
+        # sections came from the heuristic, and what was dropped as ungrounded,
+        # can calibrate how much of this report to trust.
+        agent_traces=[
+            AgentTraceModel(agent=t.agent, source=t.source, notes=list(t.notes))
+            for t in agent_out.get("traces", [])
+        ],
     )
