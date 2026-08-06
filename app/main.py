@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, UploadFile
 from fastapi.responses import FileResponse
 
-from . import agents, anomaly, llm, parser, report
+from . import agents, anomaly, llm, parser, report, stats
 from .schema import AnalyzeRequest, IncidentReport
 
 app = FastAPI(
@@ -45,6 +45,13 @@ def analyze(req: AnalyzeRequest) -> IncidentReport:
 async def analyze_file(file: UploadFile, window: int = 10) -> IncidentReport:
     data = (await file.read()).decode("utf-8", errors="replace")
     return _run(data, window)
+
+
+@app.post("/stats")
+def stats_endpoint(req: AnalyzeRequest) -> dict:
+    """Instant, LLM-free triage metrics: error rate, 5xx volume, latency
+    percentiles, and the noisiest services — no API key required."""
+    return stats.summarize(parser.parse_logs(req.logs))
 
 
 @app.get("/sample")

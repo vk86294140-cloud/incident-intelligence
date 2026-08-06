@@ -4,7 +4,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import anomaly, parser
+from app import anomaly, parser, stats
 from app.agents import analyze
 from app.main import app
 from app.report import build_report
@@ -63,3 +63,30 @@ def test_api_handles_clean_logs():
     )
     r = client.post("/analyze", json={"logs": clean})
     assert r.status_code == 200
+
+
+def test_stats_summary_on_outage():
+    records = parser.parse_logs(SAMPLE)
+    s = stats.summarize(records)
+    assert s["total_lines"] == len(records)
+    assert s["error_count"] > 0 and 0.0 < s["error_rate"] <= 1.0
+    assert s["server_error_count"] >= 1          # the 500s in the outage
+    assert s["latency_ms"]["p95"] >= s["latency_ms"]["p50"]
+    assert s["latency_ms"]["max"] >= 3000        # the db-timeout latency spike
+    # payments is the service that melts down in the sample outage
+    assert any(row["service"] == "payments" for row in s["top_error_services"])
+
+
+def test_stats_percentile_edges():
+    assert stats._percentile([], 95) == 0
+    assert stats._percentile([42], 50) == 42
+    assert stats._percentile([10, 20, 30, 40], 100) == 40
+
+
+def test_stats_endpoint():
+    client = TestClient(app)
+    r = client.post("/stats", json={"logs": SAMPLE})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["server_error_count"] >= 1
+    assert "top_error_services" in body
